@@ -2,10 +2,26 @@
 INTERFACE="${1:-}"
 ACTION="${2:-}"
 . /etc/wallvision-camera.conf
-SELECTED="$(/usr/local/sbin/wallvision-camera-detect-uplink 2>/dev/null)" || exit 0
-[[ "$INTERFACE" == "$SELECTED" ]] || exit 0
+
+STATE_FILE="/var/lib/wallvision-camera/install-state"
+SAVED_UPLINK=""
+if [[ -r "$STATE_FILE" ]]; then
+    SAVED_UPLINK="$(sed -n "s/^SELECTED_UPLINK_IFACE='\\(.*\\)'$/\\1/p" "$STATE_FILE" | tail -n 1)"
+fi
+
 case "$ACTION" in
-    up|dhcp4-change) /usr/local/sbin/wallvision-camera-routing "$ACTION" ;;
-    pre-down|down) /usr/local/sbin/wallvision-camera-routing down ;;
+    pre-down|down)
+        # Ignore the primary Wi-Fi link and all unrelated adapters.
+        [[ -n "$SAVED_UPLINK" && "$INTERFACE" == "$SAVED_UPLINK" ]] || exit 0
+        /usr/local/sbin/wallvision-camera-routing down "$INTERFACE"
+        exit 0
+        ;;
+    up|dhcp4-change)
+        SELECTED="$(/usr/local/sbin/wallvision-camera-detect-uplink 2>/dev/null)" || exit 0
+        [[ "$INTERFACE" == "$SELECTED" ]] || exit 0
+        /usr/local/sbin/wallvision-camera-firewall
+        /usr/local/sbin/wallvision-camera-routing "$ACTION"
+        /usr/local/sbin/wallvision-camera-nat || true
+        ;;
 esac
 exit 0
