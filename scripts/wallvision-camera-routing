@@ -1,23 +1,37 @@
 #!/usr/bin/env bash
 set -euo pipefail
 . /etc/wallvision-camera.conf
-UPLINK_IFACE="$(/usr/local/sbin/wallvision-camera-detect-uplink)"
 
 log() { logger -t wallvision-camera-routing "$1"; }
 remove_routes() {
     while ip rule del priority "$ROUTING_PRIORITY" iif "$CAMERA_IFACE" from "$CAMERA_SUBNET" table "$ROUTING_TABLE" 2>/dev/null; do :; done
-    ip route flush table "$ROUTING_TABLE" 2>/dev/null || true
+    # Remove only this uplink's routes; preserve unrelated entries in the table.
+    if [[ -n "${UPLINK_IFACE:-}" ]]; then
+        ip route flush table "$ROUTING_TABLE" dev "$UPLINK_IFACE" 2>/dev/null || true
+        while ip route del default table "$ROUTING_TABLE" dev "$UPLINK_IFACE" 2>/dev/null; do :; done
+    fi
 }
 
 ACTION="${1:-up}"
 if [[ "$ACTION" == "down" || "$ACTION" == "pre-down" ]]; then
+    UPLINK_IFACE="${2:-}"
     remove_routes
-    log "$UPLINK_IFACE disconnected; camera policy routes removed."
+    log "${UPLINK_IFACE:-secondary Wi-Fi} disconnected; camera policy routes removed."
     exit 0
 fi
 if [[ "$ACTION" != "up" && "$ACTION" != "dhcp4-change" ]]; then
     log "Unknown dispatcher action: $ACTION"
     exit 1
+fi
+
+UPLINK_IFACE="$(/usr/local/sbin/wallvision-camera-detect-uplink)"
+STATE_FILE="/var/lib/wallvision-camera/install-state"
+if [[ -f "$STATE_FILE" ]]; then
+    if grep -q '^SELECTED_UPLINK_IFACE=' "$STATE_FILE"; then
+        sed -i "s/^SELECTED_UPLINK_IFACE=.*/SELECTED_UPLINK_IFACE='$UPLINK_IFACE'/" "$STATE_FILE"
+    else
+        printf "SELECTED_UPLINK_IFACE='%s'\n" "$UPLINK_IFACE" >> "$STATE_FILE"
+    fi
 fi
 
 UPLINK_IP="$(ip -4 -o addr show dev "$UPLINK_IFACE" scope global | awk 'NR==1 {split($4,a,"/"); print a[1]}')"
@@ -27,7 +41,7 @@ if [[ -z "$UPLINK_IP" ]]; then
     exit 0
 fi
 SUBNET="$(ip -4 route show dev "$UPLINK_IFACE" proto kernel scope link | awk 'NR==1 {print $1}')"
-GATEWAY="$(nmcli -g DHCP4.OPTION device show "$UPLINK_IFACE" | sed -n 's/.*routers = \\([^ |]*\\).*/\\1/p' | awk 'NR==1 {print $1}')"
+GATEWAY="$(nmcli -g DHCP4.OPTION device show "$UPLINK_IFACE" | sed -n 's/.*routers = \([^ |]*\).*/\1/p' | awk 'NR==1 {print $1}')"
 if [[ -z "$SUBNET" || -z "$GATEWAY" ]]; then
     remove_routes
     log "Missing DHCP subnet or gateway for $UPLINK_IFACE; policy routes removed."
