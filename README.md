@@ -2,10 +2,9 @@
 
 Camera-side network module for the WallVision system on Raspberry Pi OS.
 
-It provides DHCP for a camera on the dedicated Ethernet interface, camera discovery from DHCP leases, selective DNAT, NAT to a secondary Wi-Fi uplink, and policy routing that leaves the primary system default route unchanged.
+It provides DHCP for a camera on the dedicated Ethernet interface, camera discovery from DHCP leases, selective TCP/UDP DNAT, NAT to a secondary Wi-Fi uplink, and policy routing that leaves the primary system default route unchanged.
 
 ## Status
-
 Initial implementation based on a working Raspberry Pi OS 12 (Bookworm), 32-bit armhf deployment on Raspberry Pi 3 Model B+.
 
 The repository contains installer and rollback scripts. Clean-device installation and integration testing are still pending; treat this as an alpha module.
@@ -33,6 +32,30 @@ By default, `UPLINK_IFACE=""` and the module automatically discovers Wi-Fi devic
 Selection is by Linux network-interface role, not USB port, cable, or adapter model. A different USB Wi-Fi adapter can be used if its driver is supported by the OS. Its interface name may differ.
 
 The module does not configure Wi-Fi credentials or rewrite NetworkManager connection profiles. The selected secondary connection should use DHCP and `ipv4.never-default=yes`.
+
+## Camera port forwarding
+
+The module forwards only explicitly configured ports to the single active camera DHCP lease. The defaults are:
+
+| Protocol | Ports | Typical use |
+|---|---|---|
+| TCP | 80, 443 | HTTP/HTTPS web interface |
+| TCP | 554, 8554 | RTSP control connection |
+| TCP | 8000 | Common Hikvision SDK port |
+| TCP | 8080, 8443 | Alternative HTTP/HTTPS ports |
+| TCP | 8860, 8862 | Existing project camera service ports |
+| TCP | 37777 | Common Dahua SDK port |
+| UDP | none | Add only when a specific camera requires a known fixed UDP port |
+
+Change `CAMERA_TCP_PORTS` and `CAMERA_UDP_PORTS` in `/etc/wallvision-camera.conf` to match the camera. Both are whitespace-separated port lists; ports must be unique within each protocol and in the range 1–65535. The same port number may be present once in each protocol list.
+
+This is a practical common-port baseline, not a guarantee that every camera will work without configuration. Camera vendors and models can use custom ports.
+
+**RTSP note:** forwarding TCP/554 or TCP/8554 forwards the RTSP control connection only. If the camera negotiates separate dynamic RTP/RTCP UDP media ports, those streams are not automatically forwarded by this list. Use RTSP-over-TCP (interleaved) where supported, or implement a model-specific fixed media-port configuration separately.
+
+**ONVIF discovery note:** UDP/3702 WS-Discovery uses multicast. Adding UDP/3702 to the DNAT list does not relay multicast discovery across interfaces. Discovery across the routed boundary needs a dedicated WS-Discovery relay/proxy or another discovery method.
+
+Do not forward every port or add UDP ports speculatively. Exposing camera administration ports on the secondary Wi-Fi network should be intentional; use a trusted network and restrict access at the firewall/network level where needed.
 
 ## Install
 
