@@ -26,7 +26,7 @@ The repository contains installer and rollback scripts. Clean-device installatio
 By default, `UPLINK_IFACE=""` and the module automatically discovers Wi-Fi devices through NetworkManager. The configured `PRIMARY_UPLINK_IFACE` (default `wlan0`) is always excluded.
 
 - Exactly one secondary Wi-Fi adapter: it is selected.
-- No secondary adapter: the module reports an error and does not fall back to the primary interface.
+- No secondary adapter: the installer stops before making changes; runtime detection does not fall back to the primary interface.
 - More than one secondary adapter: the module stops and asks for an explicit choice.
 - To override detection, set `UPLINK_IFACE="wlanX"` in `/etc/wallvision-camera.conf`. The primary interface is still rejected.
 
@@ -56,7 +56,7 @@ sudo /usr/local/sbin/wallvision-camera-rollback
 
 The script asks for confirmation, stops and disables the module's services, removes only the module-owned nftables table and matching policy rule, restores previous copies of managed files (or removes files created by the installer), restores the previous IPv4 forwarding value, and restores the previous enabled/active states of dnsmasq and nftables.
 
-Debian packages installed as dependencies are intentionally left installed because other services may use them. NetworkManager Wi-Fi profiles and the primary default route are not changed.
+The backup archive is retained under `/var/backups/wallvision-camera-rollback-*`, and the installer can be run again after rollback. Debian packages installed as dependencies are intentionally left installed because other services may use them. NetworkManager Wi-Fi profiles and the primary default route are not changed.
 
 ## Configuration and diagnostics
 
