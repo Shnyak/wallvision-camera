@@ -105,6 +105,12 @@ DNSMASQ_ENABLED='$(is_enabled dnsmasq.service)'
 DNSMASQ_ACTIVE='$(is_active dnsmasq.service)'
 NFTABLES_ENABLED='$(is_enabled nftables.service)'
 NFTABLES_ACTIVE='$(is_active nftables.service)'
+WV_FIREWALL_ENABLED='$(is_enabled wallvision-camera-firewall.service)'
+WV_FIREWALL_ACTIVE='$(is_active wallvision-camera-firewall.service)'
+WV_NAT_ENABLED='$(is_enabled wallvision-camera-nat.service)'
+WV_NAT_ACTIVE='$(is_active wallvision-camera-nat.service)'
+WV_ROUTING_ENABLED='$(is_enabled wallvision-camera-routing.service)'
+WV_ROUTING_ACTIVE='$(is_active wallvision-camera-routing.service)'
 STATE_EOF
 chmod 0600 "$STATE"
 
