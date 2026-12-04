@@ -71,5 +71,16 @@ if [[ "${NFTABLES_ACTIVE:-no}" != "yes" ]]; then
     systemctl stop nftables.service >/dev/null 2>&1 || true
 fi
 
+# If units with these names existed before installation, restore their original
+# enablement and active state after their original unit files have been restored.
+restore_unit wallvision-camera-firewall.service "${WV_FIREWALL_ENABLED:-no}" "${WV_FIREWALL_ACTIVE:-no}"
+restore_unit wallvision-camera-nat.service "${WV_NAT_ENABLED:-no}" "${WV_NAT_ACTIVE:-no}"
+restore_unit wallvision-camera-routing.service "${WV_ROUTING_ENABLED:-no}" "${WV_ROUTING_ACTIVE:-no}"
+
+ARCHIVE="/var/backups/wallvision-camera-rollback-$(date +%Y%m%d-%H%M%S)"
+install -d -m 0700 /var/backups
+mv "$STATE_DIR" "$ARCHIVE"
+
 echo "WallVision Camera rollback completed."
+echo "Backup archive: $ARCHIVE"
 echo "Debian packages were intentionally left installed; remove them manually only if no other service uses them."
