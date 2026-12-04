@@ -4,12 +4,11 @@ set -euo pipefail
 
 log() { logger -t wallvision-camera-firewall "$1"; }
 
-# Create or reset only our own table. Never use "flush ruleset".
+# Replace only our own table. Never use "flush ruleset".
 if nft list table "$NFT_FAMILY" "$NFT_TABLE" >/dev/null 2>&1; then
-    nft flush table "$NFT_FAMILY" "$NFT_TABLE"
-else
-    nft add table "$NFT_FAMILY" "$NFT_TABLE"
+    nft delete table "$NFT_FAMILY" "$NFT_TABLE"
 fi
+nft add table "$NFT_FAMILY" "$NFT_TABLE"
 
 NFT_TMP="$(mktemp)"
 trap 'rm -f "$NFT_TMP"' EXIT

@@ -27,7 +27,7 @@ The repository contains the installer and service files. It has **not yet been i
 | Policy routing table | — | `200` |
 | Policy rule priority | — | `1000` |
 
-The defaults are configurable in `/etc/wallvision-camera.conf`.
+Defaults are documented in `config/wallvision-camera.conf` and `config/dnsmasq.conf`. If you change the camera interface, gateway, DHCP range, or lease duration, update both the module config and the matching values in `/etc/dnsmasq.d/wallvision-camera.conf`.
 
 The module does not configure Wi-Fi credentials and does not rewrite NetworkManager connection profiles. Configure the secondary Wi-Fi connection yourself and bind it to the intended interface.
 
@@ -49,7 +49,7 @@ If the legacy RegMon02 camera-network configuration is already installed, do not
 
 ## Configuration
 
-Copy or edit `/etc/wallvision-camera.conf` only after installation. Supported settings:
+The primary settings are in `/etc/wallvision-camera.conf`:
 
 - `CAMERA_IFACE`
 - `UPLINK_IFACE`
@@ -59,7 +59,7 @@ Copy or edit `/etc/wallvision-camera.conf` only after installation. Supported se
 - `ROUTING_TABLE`, `ROUTING_PRIORITY`
 - `CAMERA_PORTS` (space-separated TCP ports)
 
-After changing the configuration, restart the module services and reload dnsmasq.
+DHCP server settings are in `/etc/dnsmasq.d/wallvision-camera.conf`. Keep its interface, subnet, pool, gateway and lease duration consistent with the module config.
 
 ## Services and diagnostics
 
@@ -71,6 +71,8 @@ ip rule show
 ip route show table 200
 cat /var/lib/misc/dnsmasq.leases
 ```
+
+The firewall service initializes the module-owned table at boot. If the system-wide nftables service is manually restarted later, restart `wallvision-camera-firewall.service` as well so its table is recreated.
 
 ## Safety and scope
 
