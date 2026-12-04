@@ -45,7 +45,7 @@ The installer installs the required Debian packages, writes module-owned configu
 
 **Important:** review the target device's existing firewall and dnsmasq configuration before installation. The module uses a dedicated nftables table named `wallvision_camera` and does not issue `flush ruleset`. It does not modify `/etc/nftables.conf` or existing NetworkManager profiles. The installer refuses to overwrite an existing `/etc/wallvision-camera.conf`.
 
-If the legacy RegMon02 camera-network configuration is already installed, do not install this initial version over it yet. A controlled migration path will be added after the module has been validated against the existing device.
+If an existing camera-network setup is already present, the installer stops rather than replacing DHCP hooks or policy-routing rules. Review the existing configuration and migrate it deliberately before installation.
 
 ## Configuration
 
@@ -80,4 +80,4 @@ The firewall service initializes the module-owned table at boot. If the system-w
 - No Wi-Fi passwords, local SSIDs, device MAC addresses, or device-specific uplink addresses belong in this repository.
 - The module manages only its own nftables table.
 - The module does not change the primary default route.
-- The initial installer does not remove legacy RegMon02 files or services.
+- The initial installer does not remove or replace pre-existing camera-network services or configuration.

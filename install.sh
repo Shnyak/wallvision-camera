@@ -25,10 +25,13 @@ if [[ -e "$CONFIG_FILE" ]]; then
     exit 1
 fi
 
-if [[ -e /etc/dnsmasq.d/regmon02.conf || -e /etc/systemd/system/regmon02-camera-nat.service || -e /etc/systemd/system/regmon02-routing.service ]]; then
-    echo "Legacy RegMon02 camera-network files were detected." >&2
-    echo "This initial installer will not migrate or disable them automatically." >&2
-    echo "No changes have been made. A migration procedure is required first." >&2
+# Avoid taking over an already configured camera DHCP/routing setup.
+# Detect behavior/configuration, not a particular device hostname or installation name.
+if grep -RqsE '^[[:space:]]*dhcp-script[[:space:]]*=' /etc/dnsmasq.d 2>/dev/null ||
+   ip rule show 2>/dev/null | grep -F "from ${CAMERA_SUBNET:-192.168.50.0/24}" | grep -F "iif ${CAMERA_IFACE:-eth0}" >/dev/null; then
+    echo "An existing custom DHCP hook or camera policy-routing rule was detected." >&2
+    echo "This installer will not replace an existing camera-network setup." >&2
+    echo "No changes have been made. Review and migrate the current configuration first." >&2
     exit 1
 fi
 

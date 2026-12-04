@@ -5,7 +5,7 @@ set -euo pipefail
 log() { logger -t wallvision-camera-routing "$1"; }
 
 remove_routes() {
-    while ip rule del priority "$ROUTING_PRIORITY" iif "$CAMERA_IFACE" from "$CAMERA_SUBNET" table "$ROUTING_TABLE" 2>/dev/null; do :; done
+    while ip rule del priority "$ROUTING_PRIORITY" 2>/dev/null; do :; done
     ip route flush table "$ROUTING_TABLE" 2>/dev/null || true
 }
 
