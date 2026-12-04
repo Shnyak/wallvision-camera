@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+. /etc/wallvision-camera.conf
+
+log() { logger -t wallvision-camera-firewall "$1"; }
+
+# Create or reset only our own table. Never use "flush ruleset".
+if nft list table "$NFT_FAMILY" "$NFT_TABLE" >/dev/null 2>&1; then
+    nft flush table "$NFT_FAMILY" "$NFT_TABLE"
+else
+    nft add table "$NFT_FAMILY" "$NFT_TABLE"
+fi
+
+NFT_TMP="$(mktemp)"
+trap 'rm -f "$NFT_TMP"' EXIT
+cat > "$NFT_TMP" <<NFT
+add chain $NFT_FAMILY $NFT_TABLE postrouting { type nat hook postrouting priority srcnat; policy accept; }
+add chain $NFT_FAMILY $NFT_TABLE camera_dnat
+add chain $NFT_FAMILY $NFT_TABLE prerouting { type nat hook prerouting priority dstnat; policy accept; }
+add rule $NFT_FAMILY $NFT_TABLE postrouting ip saddr $CAMERA_SUBNET oifname "$UPLINK_IFACE" masquerade
+add rule $NFT_FAMILY $NFT_TABLE prerouting iifname "$UPLINK_IFACE" jump camera_dnat
+NFT
+
+nft -c -f "$NFT_TMP"
+nft -f "$NFT_TMP"
+log "Dedicated nftables table initialized."

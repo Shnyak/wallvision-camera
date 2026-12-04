@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+. /etc/wallvision-camera.conf
+
+log() { logger -t wallvision-camera-nat "$1"; }
+
+if [[ ! -r "$DHCP_LEASE_FILE" ]]; then
+    log "ERROR: DHCP lease file unavailable: $DHCP_LEASE_FILE"
+    exit 1
+fi
+if ! nft list chain "$NFT_FAMILY" "$NFT_TABLE" camera_dnat >/dev/null 2>&1; then
+    log "ERROR: firewall chain is not initialized"
+    exit 1
+fi
+
+NOW="$(date +%s)"
+mapfile -t CAMERAS < <(
+    awk -v now="$NOW" -v start="$CAMERA_DHCP_RANGE_START" -v end="$CAMERA_DHCP_RANGE_END" '
+        function ipnum(ip, a) {
+            split(ip, a, ".")
+            return (((a[1]*256+a[2])*256+a[3])*256+a[4])
+        }
+        $1 > now && ipnum($3) >= ipnum(start) && ipnum($3) <= ipnum(end) { print $3 }
+    ' "$DHCP_LEASE_FILE" | sort -u
+)
+
+if (( ${#CAMERAS[@]} > 1 )); then
+    log "WARNING: more than one active DHCP client found: ${CAMERAS[*]}; DNAT left unchanged"
+    exit 1
+fi
+
+NFT_TMP="$(mktemp)"
+trap 'rm -f "$NFT_TMP"' EXIT
+{
+    echo "flush chain $NFT_FAMILY $NFT_TABLE camera_dnat"
+    if (( ${#CAMERAS[@]} == 1 )); then
+        CAMERA_IP="${CAMERAS[0]}"
+        for PORT in $CAMERA_PORTS; do
+            [[ "$PORT" =~ ^[0-9]+$ ]] || { log "Invalid TCP port in config: $PORT"; exit 1; }
+            (( PORT >= 1 && PORT <= 65535 )) || { log "TCP port out of range: $PORT"; exit 1; }
+            echo "add rule $NFT_FAMILY $NFT_TABLE camera_dnat tcp dport $PORT dnat to $CAMERA_IP:$PORT"
+        done
+    fi
+} > "$NFT_TMP"
+
+nft -c -f "$NFT_TMP"
+nft -f "$NFT_TMP"
+
+if (( ${#CAMERAS[@]} == 1 )); then
+    log "Active camera detected at ${CAMERAS[0]}; DNAT refreshed."
+else
+    log "No active camera DHCP lease; DNAT chain cleared."
+fi

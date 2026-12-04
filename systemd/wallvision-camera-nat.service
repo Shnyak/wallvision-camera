@@ -1,0 +1,12 @@
+[Unit]
+Description=WallVision Camera dynamic DNAT
+Requires=wallvision-camera-firewall.service
+After=wallvision-camera-firewall.service dnsmasq.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/wallvision-camera-nat
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

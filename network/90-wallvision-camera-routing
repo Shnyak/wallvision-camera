@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+INTERFACE="${1:-}"
+ACTION="${2:-}"
+
+. /etc/wallvision-camera.conf
+[[ "$INTERFACE" == "$UPLINK_IFACE" ]] || exit 0
+
+case "$ACTION" in
+    up|dhcp4-change)
+        /usr/local/sbin/wallvision-camera-routing "$ACTION"
+        ;;
+    pre-down|down)
+        /usr/local/sbin/wallvision-camera-routing down
+        ;;
+esac
+exit 0

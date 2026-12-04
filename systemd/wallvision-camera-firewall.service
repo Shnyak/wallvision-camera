@@ -1,0 +1,13 @@
+[Unit]
+Description=WallVision Camera nftables rules
+Wants=nftables.service
+After=nftables.service
+Before=wallvision-camera-nat.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/wallvision-camera-firewall
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

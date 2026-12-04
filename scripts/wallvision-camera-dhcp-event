@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+logger -t wallvision-camera-dhcp "DHCP event: action=${1:-unknown} mac=${2:-unknown} ip=${3:-unknown}"
+exec /usr/local/sbin/wallvision-camera-nat
