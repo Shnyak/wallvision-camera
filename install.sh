@@ -41,9 +41,28 @@ for f in "${REQUIRED_FILES[@]}"; do
 done
 
 . "$ROOT_DIR/config/wallvision-camera.conf"
-# Validate adapter selection before changing the host.
+# Resolve and validate the role before making any system changes. A disconnected
+# adapter is acceptable as long as NetworkManager enumerates it as Wi-Fi.
 if [[ -n "$UPLINK_IFACE" ]]; then
-    [[ "$UPLINK_IFACE" != "$PRIMARY_UPLINK_IFACE" ]] || { echo "UPLINK_IFACE cannot equal PRIMARY_UPLINK_IFACE." >&2; exit 1; }
+    [[ "$UPLINK_IFACE" != "$PRIMARY_UPLINK_IFACE" ]] || {
+        echo "UPLINK_IFACE cannot equal PRIMARY_UPLINK_IFACE." >&2; exit 1;
+    }
+    SELECTED_UPLINK_IFACE="$UPLINK_IFACE"
+    [[ "$(nmcli -g GENERAL.TYPE device show "$SELECTED_UPLINK_IFACE" 2>/dev/null || true)" == "wifi" ]] || {
+        echo "Configured UPLINK_IFACE '$SELECTED_UPLINK_IFACE' is not a NetworkManager Wi-Fi device." >&2; exit 1;
+    }
+else
+    mapfile -t WIFI_CANDIDATES < <(
+        nmcli -t -f DEVICE,TYPE device 2>/dev/null |
+        awk -F: -v primary="$PRIMARY_UPLINK_IFACE" '$2 == "wifi" && $1 != primary {print $1}' |
+        sort -u
+    )
+    if (( ${#WIFI_CANDIDATES[@]} != 1 )); then
+        echo "Expected exactly one secondary Wi-Fi adapter (excluding '$PRIMARY_UPLINK_IFACE'); found ${#WIFI_CANDIDATES[@]}." >&2
+        echo "No changes have been made. Connect one adapter or set UPLINK_IFACE explicitly." >&2
+        exit 1
+    fi
+    SELECTED_UPLINK_IFACE="${WIFI_CANDIDATES[0]}"
 fi
 
 install -d -m 0700 "$BACKUP_DIR"
