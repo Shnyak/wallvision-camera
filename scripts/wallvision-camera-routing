@@ -27,6 +27,11 @@ fi
 UPLINK_IFACE="$(/usr/local/sbin/wallvision-camera-detect-uplink)"
 STATE_FILE="/var/lib/wallvision-camera/install-state"
 if [[ -f "$STATE_FILE" ]]; then
+    PREVIOUS_UPLINK="$(sed -n "s/^SELECTED_UPLINK_IFACE='\\(.*\\)'$/\\1/p" "$STATE_FILE" | tail -n 1)"
+    if [[ -n "$PREVIOUS_UPLINK" && "$PREVIOUS_UPLINK" != "$UPLINK_IFACE" ]]; then
+        ip route flush table "$ROUTING_TABLE" dev "$PREVIOUS_UPLINK" 2>/dev/null || true
+        while ip route del default table "$ROUTING_TABLE" dev "$PREVIOUS_UPLINK" 2>/dev/null; do :; done
+    fi
     if grep -q '^SELECTED_UPLINK_IFACE=' "$STATE_FILE"; then
         sed -i "s/^SELECTED_UPLINK_IFACE=.*/SELECTED_UPLINK_IFACE='$UPLINK_IFACE'/" "$STATE_FILE"
     else
