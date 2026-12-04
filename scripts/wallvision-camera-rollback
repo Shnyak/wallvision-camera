@@ -63,7 +63,17 @@ restore_unit() {
     fi
 }
 restore_unit dnsmasq.service "${DNSMASQ_ENABLED:-no}" "${DNSMASQ_ACTIVE:-no}"
-restore_unit nftables.service "${NFTABLES_ENABLED:-no}" "${NFTABLES_ACTIVE:-no}"
+
+# Restore nftables enablement without restarting an already-running firewall:
+# a restart could reload a host nftables.conf containing "flush ruleset".
+if [[ "${NFTABLES_ENABLED:-no}" == "yes" ]]; then
+    systemctl enable nftables.service >/dev/null 2>&1 || true
+else
+    systemctl disable nftables.service >/dev/null 2>&1 || true
+fi
+if [[ "${NFTABLES_ACTIVE:-no}" != "yes" ]]; then
+    systemctl stop nftables.service >/dev/null 2>&1 || true
+fi
 
 echo "WallVision Camera rollback completed."
 echo "Debian packages were intentionally left installed; remove them manually only if no other service uses them."
