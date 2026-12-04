@@ -11,7 +11,6 @@ STATE="$STATE_DIR/install-state"
     echo "No WallVision Camera installation backup found." >&2
     exit 1
 }
-
 . "$STATE"
 echo "This will roll back WallVision Camera using backup: $BACKUP_DIR"
 echo "NetworkManager Wi-Fi profiles and installed Debian packages will be left untouched."
@@ -20,19 +19,19 @@ read -r -p "Continue? [y/N] " answer
 
 systemctl disable --now wallvision-camera-routing.service wallvision-camera-nat.service wallvision-camera-firewall.service 2>/dev/null || true
 
-# Remove only the module-owned firewall table.
 if [[ -n "${NFT_FAMILY:-}" && -n "${NFT_TABLE:-}" ]] &&
    nft list table "$NFT_FAMILY" "$NFT_TABLE" >/dev/null 2>&1; then
     nft delete table "$NFT_FAMILY" "$NFT_TABLE"
 fi
 
-# Remove only the exact policy rule owned by this module.
 if [[ -n "${ROUTING_PRIORITY:-}" && -n "${CAMERA_IFACE:-}" && -n "${CAMERA_SUBNET:-}" && -n "${ROUTING_TABLE:-}" ]]; then
     while ip rule del priority "$ROUTING_PRIORITY" iif "$CAMERA_IFACE" from "$CAMERA_SUBNET" table "$ROUTING_TABLE" 2>/dev/null; do :; done
-    ip route flush table "$ROUTING_TABLE" 2>/dev/null || true
+    if [[ -n "${SELECTED_UPLINK_IFACE:-}" ]]; then
+        ip route flush table "$ROUTING_TABLE" dev "$SELECTED_UPLINK_IFACE" 2>/dev/null || true
+        while ip route del default table "$ROUTING_TABLE" dev "$SELECTED_UPLINK_IFACE" 2>/dev/null; do :; done
+    fi
 fi
 
-# Restore previously existing files; remove only files introduced by this installer.
 while IFS= read -r path; do
     [[ -n "$path" ]] || continue
     saved="$BACKUP_DIR$path"
@@ -46,11 +45,7 @@ while IFS= read -r path; do
 done < "$MANIFEST"
 
 systemctl daemon-reload
-
-# Restore the previous IPv4 forwarding runtime value.
-if [[ -n "${IP_FORWARD_BEFORE:-}" ]]; then
-    sysctl -w "net.ipv4.ip_forward=$IP_FORWARD_BEFORE" >/dev/null
-fi
+[[ -n "${IP_FORWARD_BEFORE:-}" ]] && sysctl -w "net.ipv4.ip_forward=$IP_FORWARD_BEFORE" >/dev/null
 
 restore_unit() {
     local unit="$1" was_enabled="$2" was_active="$3"
@@ -64,8 +59,9 @@ restore_unit() {
 }
 restore_unit dnsmasq.service "${DNSMASQ_ENABLED:-no}" "${DNSMASQ_ACTIVE:-no}"
 
-# Restore nftables enablement without restarting an already-running firewall:
-# a restart could reload a host nftables.conf containing "flush ruleset".
+# Do not restart an already-running host firewall: its nftables.conf may contain
+# a global "flush ruleset". Restore enablement and stop it only if it was stopped
+# before this module was installed.
 if [[ "${NFTABLES_ENABLED:-no}" == "yes" ]]; then
     systemctl enable nftables.service >/dev/null 2>&1 || true
 else
