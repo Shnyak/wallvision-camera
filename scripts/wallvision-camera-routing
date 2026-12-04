@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 . /etc/wallvision-camera.conf
+UPLINK_IFACE="$(/usr/local/sbin/wallvision-camera-detect-uplink)"
 
 log() { logger -t wallvision-camera-routing "$1"; }
-
 remove_routes() {
-    while ip rule del priority "$ROUTING_PRIORITY" 2>/dev/null; do :; done
+    while ip rule del priority "$ROUTING_PRIORITY" iif "$CAMERA_IFACE" from "$CAMERA_SUBNET" table "$ROUTING_TABLE" 2>/dev/null; do :; done
     ip route flush table "$ROUTING_TABLE" 2>/dev/null || true
 }
 
@@ -26,19 +26,15 @@ if [[ -z "$UPLINK_IP" ]]; then
     log "$UPLINK_IFACE has no IPv4 address; camera policy routes removed."
     exit 0
 fi
-
 SUBNET="$(ip -4 route show dev "$UPLINK_IFACE" proto kernel scope link | awk 'NR==1 {print $1}')"
-GATEWAY="$(nmcli -g DHCP4.OPTION device show "$UPLINK_IFACE" |
-    sed -n 's/.*routers = \([^ |]*\).*/\1/p' | awk 'NR==1 {print $1}')"
-
+GATEWAY="$(nmcli -g DHCP4.OPTION device show "$UPLINK_IFACE" | sed -n 's/.*routers = \\([^ |]*\\).*/\\1/p' | awk 'NR==1 {print $1}')"
 if [[ -z "$SUBNET" || -z "$GATEWAY" ]]; then
     remove_routes
     log "Missing DHCP subnet or gateway for $UPLINK_IFACE; policy routes removed."
     exit 0
 fi
-
 remove_routes
 ip route replace "$SUBNET" dev "$UPLINK_IFACE" src "$UPLINK_IP" table "$ROUTING_TABLE"
 ip route replace default via "$GATEWAY" dev "$UPLINK_IFACE" table "$ROUTING_TABLE"
 ip rule add priority "$ROUTING_PRIORITY" iif "$CAMERA_IFACE" from "$CAMERA_SUBNET" table "$ROUTING_TABLE"
-log "Policy routing refreshed: subnet=$SUBNET gateway=$GATEWAY source=$UPLINK_IP table=$ROUTING_TABLE."
+log "Policy routing refreshed using $UPLINK_IFACE: subnet=$SUBNET gateway=$GATEWAY source=$UPLINK_IP."

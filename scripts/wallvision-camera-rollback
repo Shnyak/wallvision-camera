@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+STATE_DIR="/var/lib/wallvision-camera"
+BACKUP_DIR="$STATE_DIR/backup"
+MANIFEST="$STATE_DIR/managed-files.list"
+STATE="$STATE_DIR/install-state"
+
+[[ "$EUID" -eq 0 ]] || { echo "Run as root: sudo $0" >&2; exit 1; }
+[[ -d "$BACKUP_DIR" && -f "$MANIFEST" && -f "$STATE" ]] || {
+    echo "No WallVision Camera installation backup found." >&2
+    exit 1
+}
+
+. "$STATE"
+echo "This will roll back WallVision Camera using backup: $BACKUP_DIR"
+echo "NetworkManager Wi-Fi profiles and installed Debian packages will be left untouched."
+read -r -p "Continue? [y/N] " answer
+[[ "$answer" == [yY] ]] || { echo "Cancelled."; exit 0; }
+
+systemctl disable --now wallvision-camera-routing.service wallvision-camera-nat.service wallvision-camera-firewall.service 2>/dev/null || true
+
+# Remove only the module-owned firewall table.
+if [[ -n "${NFT_FAMILY:-}" && -n "${NFT_TABLE:-}" ]] &&
+   nft list table "$NFT_FAMILY" "$NFT_TABLE" >/dev/null 2>&1; then
+    nft delete table "$NFT_FAMILY" "$NFT_TABLE"
+fi
+
+# Remove only the exact policy rule owned by this module.
+if [[ -n "${ROUTING_PRIORITY:-}" && -n "${CAMERA_IFACE:-}" && -n "${CAMERA_SUBNET:-}" && -n "${ROUTING_TABLE:-}" ]]; then
+    while ip rule del priority "$ROUTING_PRIORITY" iif "$CAMERA_IFACE" from "$CAMERA_SUBNET" table "$ROUTING_TABLE" 2>/dev/null; do :; done
+    ip route flush table "$ROUTING_TABLE" 2>/dev/null || true
+fi
+
+# Restore previously existing files; remove only files introduced by this installer.
+while IFS= read -r path; do
+    [[ -n "$path" ]] || continue
+    saved="$BACKUP_DIR$path"
+    if [[ -e "$saved" || -L "$saved" ]]; then
+        install -d "$(dirname "$path")"
+        rm -f "$path"
+        cp -a "$saved" "$path"
+    else
+        rm -f "$path"
+    fi
+done < "$MANIFEST"
+
+systemctl daemon-reload
+
+# Restore the previous IPv4 forwarding runtime value.
+if [[ -n "${IP_FORWARD_BEFORE:-}" ]]; then
+    sysctl -w "net.ipv4.ip_forward=$IP_FORWARD_BEFORE" >/dev/null
+fi
+
+restore_unit() {
+    local unit="$1" was_enabled="$2" was_active="$3"
+    if [[ "$was_enabled" == "yes" ]]; then systemctl enable "$unit" >/dev/null 2>&1 || true
+    else systemctl disable "$unit" >/dev/null 2>&1 || true; fi
+    if [[ "$was_active" == "yes" ]]; then
+        systemctl restart "$unit" >/dev/null 2>&1 || systemctl start "$unit" >/dev/null 2>&1 || true
+    else
+        systemctl stop "$unit" >/dev/null 2>&1 || true
+    fi
+}
+restore_unit dnsmasq.service "${DNSMASQ_ENABLED:-no}" "${DNSMASQ_ACTIVE:-no}"
+restore_unit nftables.service "${NFTABLES_ENABLED:-no}" "${NFTABLES_ACTIVE:-no}"
+
+echo "WallVision Camera rollback completed."
+echo "Debian packages were intentionally left installed; remove them manually only if no other service uses them."

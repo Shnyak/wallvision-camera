@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+. /etc/wallvision-camera.conf
+
+fail() { echo "WallVision Camera: $*" >&2; exit 1; }
+
+if [[ -n "${UPLINK_IFACE:-}" ]]; then
+    [[ "$UPLINK_IFACE" != "$PRIMARY_UPLINK_IFACE" ]] || fail "UPLINK_IFACE must not be the primary interface ($PRIMARY_UPLINK_IFACE)."
+    TYPE="$(nmcli -g GENERAL.TYPE device show "$UPLINK_IFACE" 2>/dev/null || true)"
+    [[ "$TYPE" == "wifi" ]] || fail "Configured UPLINK_IFACE '$UPLINK_IFACE' is not a NetworkManager Wi-Fi device."
+    printf '%s\n' "$UPLINK_IFACE"
+    exit 0
+fi
+
+mapfile -t CANDIDATES < <(
+    nmcli -t -f DEVICE,TYPE device 2>/dev/null |
+    awk -F: -v primary="$PRIMARY_UPLINK_IFACE" '$2 == "wifi" && $1 != primary {print $1}' |
+    sort -u
+)
+
+case "${#CANDIDATES[@]}" in
+    1) printf '%s\n' "${CANDIDATES[0]}" ;;
+    0) fail "No secondary Wi-Fi adapter found. Primary interface '$PRIMARY_UPLINK_IFACE' is excluded." ;;
+    *) fail "More than one secondary Wi-Fi adapter found (${CANDIDATES[*]}). Set UPLINK_IFACE explicitly in /etc/wallvision-camera.conf." ;;
+esac

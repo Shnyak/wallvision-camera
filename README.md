@@ -2,38 +2,39 @@
 
 Camera-side network module for the WallVision system on Raspberry Pi OS.
 
-It provides:
-- DHCP for a camera connected to the dedicated Ethernet interface;
-- dynamic camera discovery from active DHCP leases (no hard-coded camera MAC/IP);
-- selective DNAT for configured camera service ports;
-- NAT masquerading from the camera LAN to a secondary Wi-Fi uplink;
-- policy routing that keeps the primary system default route unchanged;
-- NetworkManager dispatcher integration for DHCP changes and link state.
+It provides DHCP for a camera on the dedicated Ethernet interface, camera discovery from DHCP leases, selective DNAT, NAT to a secondary Wi-Fi uplink, and policy routing that leaves the primary system default route unchanged.
 
 ## Status
 
 Initial implementation based on a working Raspberry Pi OS 12 (Bookworm), 32-bit armhf deployment on Raspberry Pi 3 Model B+.
 
-The repository contains the installer and service files. It has **not yet been installed or integration-tested on a clean device**. Treat this first revision as an initial/alpha module, not a signed release.
+The repository contains installer and rollback scripts. Clean-device installation and integration testing are still pending; treat this as an alpha module.
 
-## Network model
+## Network roles
 
-| Role | Default interface | Default configuration |
+| Role | Default | Purpose |
 |---|---|---|
-| Primary system uplink | `wlan0` | Managed separately; remains the main default route |
-| Camera-side Wi-Fi uplink | `wlan1` | DHCP via NetworkManager; must have `ipv4.never-default=yes` |
+| Primary system uplink | `wlan0` | Main internet route; never selected as camera uplink |
+| Camera Wi-Fi uplink | Auto-detected | Secondary Wi-Fi adapter |
 | Camera LAN | `eth0` | `192.168.50.1/24` |
 | Camera DHCP pool | — | `192.168.50.100–192.168.50.150` |
 | Policy routing table | — | `200` |
 | Policy rule priority | — | `1000` |
 
-Defaults are documented in `config/wallvision-camera.conf` and `config/dnsmasq.conf`. If you change the camera interface, gateway, DHCP range, or lease duration, update both the module config and the matching values in `/etc/dnsmasq.d/wallvision-camera.conf`.
+## Wi-Fi adapter selection
 
-The module does not configure Wi-Fi credentials and does not rewrite NetworkManager connection profiles. Configure the secondary Wi-Fi connection yourself and bind it to the intended interface.
+By default, `UPLINK_IFACE=""` and the module automatically discovers Wi-Fi devices through NetworkManager. The configured `PRIMARY_UPLINK_IFACE` (default `wlan0`) is always excluded.
+
+- Exactly one secondary Wi-Fi adapter: it is selected.
+- No secondary adapter: the module reports an error and does not fall back to the primary interface.
+- More than one secondary adapter: the module stops and asks for an explicit choice.
+- To override detection, set `UPLINK_IFACE="wlanX"` in `/etc/wallvision-camera.conf`. The primary interface is still rejected.
+
+Selection is by Linux network-interface role, not USB port, cable, or adapter model. A different USB Wi-Fi adapter can be used if its driver is supported by the OS. Its interface name may differ.
+
+The module does not configure Wi-Fi credentials or rewrite NetworkManager connection profiles. The selected secondary connection should use DHCP and `ipv4.never-default=yes`.
 
 ## Install
-
-On a supported Raspberry Pi OS system:
 
 ```bash
 git clone https://github.com/Shnyak/wallvision-camera.git
@@ -41,27 +42,25 @@ cd wallvision-camera
 sudo ./install.sh
 ```
 
-The installer installs the required Debian packages, writes module-owned configuration and service files, enables IPv4 forwarding, and enables the module services.
+The installer saves backups of every managed file before replacing it and records the previous enabled/active states of dnsmasq and nftables. It manages only its dedicated nftables table `wallvision_camera`; it never runs `flush ruleset`, does not edit `/etc/nftables.conf`, and does not modify NetworkManager connection profiles.
 
-**Important:** review the target device's existing firewall and dnsmasq configuration before installation. The module uses a dedicated nftables table named `wallvision_camera` and does not issue `flush ruleset`. It does not modify `/etc/nftables.conf` or existing NetworkManager profiles. The installer refuses to overwrite an existing `/etc/wallvision-camera.conf`.
+If an existing custom camera DHCP hook or camera policy-routing rule is detected, installation stops rather than replacing it.
 
-If an existing camera-network setup is already present, the installer stops rather than replacing DHCP hooks or policy-routing rules. Review the existing configuration and migrate it deliberately before installation.
+## Rollback
 
-## Configuration
+Run:
 
-The primary settings are in `/etc/wallvision-camera.conf`:
+```bash
+sudo /usr/local/sbin/wallvision-camera-rollback
+```
 
-- `CAMERA_IFACE`
-- `UPLINK_IFACE`
-- `CAMERA_SUBNET`
-- `CAMERA_DHCP_RANGE_START`, `CAMERA_DHCP_RANGE_END`
-- `CAMERA_GATEWAY`
-- `ROUTING_TABLE`, `ROUTING_PRIORITY`
-- `CAMERA_PORTS` (space-separated TCP ports)
+The script asks for confirmation, stops and disables the module's services, removes only the module-owned nftables table and matching policy rule, restores previous copies of managed files (or removes files created by the installer), restores the previous IPv4 forwarding value, and restores the previous enabled/active states of dnsmasq and nftables.
 
-DHCP server settings are in `/etc/dnsmasq.d/wallvision-camera.conf`. Keep its interface, subnet, pool, gateway and lease duration consistent with the module config.
+Debian packages installed as dependencies are intentionally left installed because other services may use them. NetworkManager Wi-Fi profiles and the primary default route are not changed.
 
-## Services and diagnostics
+## Configuration and diagnostics
+
+Main configuration: `/etc/wallvision-camera.conf`. DHCP settings: `/etc/dnsmasq.d/wallvision-camera.conf`. Keep interface, subnet, pool, gateway and lease values consistent if changing defaults.
 
 ```bash
 systemctl status wallvision-camera-firewall wallvision-camera-nat wallvision-camera-routing
@@ -70,14 +69,7 @@ nft list table ip wallvision_camera
 ip rule show
 ip route show table 200
 cat /var/lib/misc/dnsmasq.leases
+sudo /usr/local/sbin/wallvision-camera-detect-uplink
 ```
 
-The firewall service initializes the module-owned table at boot. If the system-wide nftables service is manually restarted later, restart `wallvision-camera-firewall.service` as well so its table is recreated.
-
-## Safety and scope
-
-- No Docker build or runtime is required.
-- No Wi-Fi passwords, local SSIDs, device MAC addresses, or device-specific uplink addresses belong in this repository.
-- The module manages only its own nftables table.
-- The module does not change the primary default route.
-- The initial installer does not remove or replace pre-existing camera-network services or configuration.
+No Docker, Wi-Fi passwords, local SSIDs, device MAC addresses, or device-specific uplink addresses are required.
