@@ -41,6 +41,18 @@ for f in "${REQUIRED_FILES[@]}"; do
 done
 
 . "$ROOT_DIR/config/wallvision-camera.conf"
+
+# The module owns its routing table and priority. Refuse to share either with
+# pre-existing rules/routes, so rollback cannot disturb another service.
+if ip route show table "$ROUTING_TABLE" 2>/dev/null | grep -q .; then
+    echo "Routing table $ROUTING_TABLE is already in use; no changes have been made." >&2
+    exit 1
+fi
+if ip rule show 2>/dev/null | awk -F: -v p="$ROUTING_PRIORITY" '$1 + 0 == p {found=1} END {exit !found}'; then
+    echo "Policy-rule priority $ROUTING_PRIORITY is already in use; no changes have been made." >&2
+    exit 1
+fi
+
 # Resolve and validate the role before making any system changes. A disconnected
 # adapter is acceptable as long as NetworkManager enumerates it as Wi-Fi.
 if [[ -n "$UPLINK_IFACE" ]]; then
