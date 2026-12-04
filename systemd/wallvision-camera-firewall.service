@@ -1,7 +1,7 @@
 [Unit]
 Description=WallVision Camera nftables rules
-Wants=nftables.service
-After=nftables.service
+Wants=nftables.service NetworkManager.service
+After=nftables.service NetworkManager.service
 Before=wallvision-camera-nat.service
 
 [Service]
