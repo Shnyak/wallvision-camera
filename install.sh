@@ -42,6 +42,14 @@ done
 
 . "$ROOT_DIR/config/wallvision-camera.conf"
 
+# This table is exclusively owned by the module. Never flush or replace a
+# pre-existing table that may belong to another firewall component.
+if command -v nft >/dev/null 2>&1 && nft list table "$NFT_FAMILY" "$NFT_TABLE" >/dev/null 2>&1; then
+    echo "nftables table $NFT_FAMILY $NFT_TABLE already exists; refusing to take ownership." >&2
+    echo "No changes have been made. Inspect the existing table before installation." >&2
+    exit 1
+fi
+
 # The module owns its routing table and priority. Refuse to share either with
 # pre-existing rules/routes, so rollback cannot disturb another service.
 if ip route show table "$ROUTING_TABLE" 2>/dev/null | grep -q .; then
@@ -128,6 +136,14 @@ chmod 0600 "$STATE"
 
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y nftables dnsmasq network-manager iproute2
+
+# Recheck after installing the nftables tooling, still before writing module
+# configuration or enabling services.
+if nft list table "$NFT_FAMILY" "$NFT_TABLE" >/dev/null 2>&1; then
+    echo "nftables table $NFT_FAMILY $NFT_TABLE appeared during dependency installation." >&2
+    echo "Stop here and inspect it; rollback the saved installer state if needed." >&2
+    exit 1
+fi
 
 install -d -m 0755 /etc/dnsmasq.d /usr/local/sbin /etc/systemd/system /etc/NetworkManager/dispatcher.d
 install -m 0644 "$ROOT_DIR/config/wallvision-camera.conf" "$CONFIG_FILE"
